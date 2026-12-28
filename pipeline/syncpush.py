@@ -3,6 +3,7 @@ so the result arrives even when the app is in the background.
 Usage (in the work dir): python3 syncpush.py prev_dash.json dash.json RUN_START_EPOCH"""
 import json, sys, time
 import notify as N
+import gband_status as G
 
 LABELS = [('steps', 'pas', lambda v: f'{round(v):,}'.replace(',', ' ')), ('strain', 'effort', lambda v: f'{v:.1f}'), ('sleep', 'sommeil', lambda v: f'{round(v)} %'),
           ('rec', 'récup', lambda v: f'{round(v)} %'), ('cal', 'kcal', lambda v: f'{round(v):,}'.replace(',', ' ')), ('hrv', 'VFC', lambda v: f'{round(v)} ms')]
@@ -34,7 +35,8 @@ def main():
     elif at > float(sys.argv[3]):
         return  # this run started before the tap: the next run answers
     else:
-        N.push_raw('Synchro terminée', 'Pas de nouveaux chiffres du bracelet. Ouvre G Band puis relance.')
+        late = G.alert(G.load(N))
+        N.push_raw('Synchro terminée', 'Pas de nouveaux chiffres du bracelet. ' + (late[1] if late else 'Ouvre G Band puis relance.'))
     N.rx_put('sync_req', {'done': True, 'at': req['at']})
 
 

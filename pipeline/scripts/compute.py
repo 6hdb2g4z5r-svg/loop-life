@@ -16,6 +16,9 @@ try:
 except Exception:
  GS = {}
 from datetime import datetime as _D, timedelta as _T
+# Stored timestamps are UTC; TZ lists the local offset (minutes) from a UTC instant onward. Extend it when moving
+# time zone (same instants as CLOCK in gband_nightly.py). Morocco = UTC+0.
+TZ = [('2000-01-01 00:00:00', 0), ('2026-10-25 04:00:00', 480), ('2026-11-06 12:00:00', 0)]
 _add = []
 for _d, _s in GS.items():
  for _m, _v in enumerate(_s.get('hr') or []):
@@ -29,8 +32,32 @@ for _d, _s in GS.items():
     _add.append([_type, 'G Band', _t, _t, str(_v)])
 _STAGE = {'0': 'AsleepDeep', '1': 'AsleepCore', '2': 'AsleepREM', '3': 'Awake', '4': 'Awake'}
 _gb_nights = [(_k, _g) for _k, _g in GB.items() if _g.get('start') and _g.get('line')]
-if _gb_nights:  # the band's own nights replace the sparse G Band sleep copied through Apple Health
- rows = [r for r in rows if not (r[0] == 'SleepAnalysis' and 'G Band' in r[1])]
+# The band's own nights (cloud) replace the G Band sleep copied through Apple Health, but only for the nights the cloud
+# really has: the other nights keep the Apple Health copy as a backup, under its own source name.
+AH = 'G Band via Apple Health'
+_have = {_k for _k, _g in _gb_nights}
+def _night(t):  # same rule as gband_nightly.py: a sleep starting 18:00 local or later counts for the next day
+ _off = 0
+ for _since, _m in TZ:
+  if t >= _since:
+   _off = _m
+ return (_D.strptime(t[:19], '%Y-%m-%d %H:%M:%S') + _T(minutes=_off + 360)).date().isoformat()
+def _backup_rows(copied):
+ # Decide per sleep block (pieces <= 90 min apart), not per row: a night split in pieces, one of them starting before
+ # 18:00, must be dropped as a whole when the cloud has that night, so that no leftover overlaps it.
+ spans = [(_g['start'] + ':00', max(_g.get('end') or '', (_D.strptime(_g['start'], '%Y-%m-%d %H:%M') + _T(seconds=len(_g['line']) * (_g.get('step') or 60))).strftime('%Y-%m-%d %H:%M')) + ':00') for _k, _g in _gb_nights]
+ blocks, end = [], None
+ for r in sorted(copied, key=lambda r: r[2]):
+  if end is None or r[2] > (_D.strptime(end[:19], '%Y-%m-%d %H:%M:%S') + _T(minutes=90)).strftime('%Y-%m-%d %H:%M:%S'):
+   blocks.append([])
+   end = r[3]
+  blocks[-1].append(r)
+  end = max(end, r[3])
+ return [[r[0], AH, r[2], r[3], r[4]] for bl in blocks
+         if not any(_night(r[2]) in _have or any(r[2] < b and r[3] > a for a, b in spans) for r in bl) for r in bl]
+_copied = [r for r in rows if r[0] == 'SleepAnalysis' and 'G Band' in r[1]]
+rows = [r for r in rows if not (r[0] == 'SleepAnalysis' and 'G Band' in r[1])]
+_add += _backup_rows([r for r in _copied if r[2] and r[3] and not r[4].endswith('InBed')])
 for _k, _g in _gb_nights:
  _t0 = _D.strptime(_g['start'], '%Y-%m-%d %H:%M')
  _step = _T(seconds=_g.get('step') or 60)
@@ -68,9 +95,7 @@ if any(len(v) > 1 for v in _byid.values()):
   return sum(v) / len(v) if v else 0
  workouts = sorted([max(v, key=_wscore) if len(v) > 1 else v[0] for v in _byid.values()], key=lambda w: w['start'])
 # ---- Everything below runs on the user's LOCAL clock: days, sleep windows, hours of the day, workout times. ----
-# Stored timestamps are UTC; TZ lists the local offset (minutes) from a UTC instant onward. Extend it when moving
-# time zone (same instants as CLOCK in gband_nightly.py). Morocco = UTC+0.
-TZ = [('2000-01-01 00:00:00', 0), ('2026-10-25 04:00:00', 480), ('2026-11-06 12:00:00', 0)]
+# (stored timestamps are UTC; the offsets are in TZ, at the top of this file)
 def _shift(t):
  if not t:
   return t
@@ -144,6 +169,8 @@ stage_map = {'AsleepCore': 'light', 'AsleepDeep': 'deep', 'AsleepREM': 'rem', 'A
 SLEEP_MODE = 'detail_first'
 
 def sleep_group(s):
+ if s == AH:
+  return 'gband_ah'
  if 'G Band' in s:
   return 'gband'
  return 'watch' if isW(s) else 'other:' + s
@@ -186,6 +213,9 @@ sleep_src = {}
 for d in days:
  cands = {g: main_block(sg, d) for g, sg in segs_by.items()}
  cands = {g: c for g, c in cands.items() if c and c[1] >= 90 * 60}
+ _ah = cands.pop('gband_ah', None)  # backup: only when no other source covers at least 75 % of it
+ if _ah and 'gband' not in cands and all(c[1] < 0.75 * _ah[1] for c in cands.values()):
+  cands = {'gband_ah': _ah}
  if not cands:
   continue
  longest = max((c[1] for c in cands.values()))
@@ -193,15 +223,14 @@ for d in days:
   if 'gband' not in cands:
    continue
   pick = 'gband'
- elif 'gband' in cands and _gb_nights:
+ elif 'gband' in cands:
   pick = 'gband'
  elif 'watch' in cands and cands['watch'][1] >= 0.75 * longest:
   pick = 'watch'
- elif 'gband' in cands:
-  pick = 'gband'
  else:
   pick = max(cands, key=lambda g: cands[g][1])
- sleep_src[d] = pick
+ _est = pick == 'gband_ah'  # backup night: a band night, but shown as an estimate and never scored without HRV
+ sleep_src[d] = 'gband' if _est else pick
  ss = cands[pick][0]
  if not ss:
   continue
@@ -227,10 +256,12 @@ for d in days:
  start, end = (blk[0][0], max((x[1] for x in blk)))
  span = (end - start).total_seconds() / 60
  sleep[d] = dict(start=start, end=end, asleep=asleep, inbed=span, light=tot['light'], deep=tot['deep'], rem=tot['rem'], awake=max(0, span - asleep), hyp=[(x[0].strftime('%H:%M'), round((x[1] - x[0]).total_seconds() / 60, 1), x[2]) for x in blk])
- if pick == 'gband':
+ if _est:
+  sleep[d]['est'] = True
+ if sleep_src[d] == 'gband':
   # the band over-counts deep sleep against the Watch on the same nights (~1.7x with scientific sleep, ~3.7x without):
   # report a corrected figure, the excess goes back to light sleep; the raw band value is kept as deepRaw
-  _f = 1 / 1.7 if (GB.get(d) or {}).get('sci') else 1 / 3.7
+  _f = 1 / 1.7 if (GB.get(d) or {}).get('sci') or (_est and tot['rem']) else 1 / 3.7
   _x = sleep[d]['deep'] * (1 - _f)
   sleep[d].update(deepRaw=sleep[d]['deep'], deep=sleep[d]['deep'] - _x, light=sleep[d]['light'] + _x)
 
@@ -419,6 +450,8 @@ for i, d in enumerate(days):
    w += 0.2
   if w >= 0.45:
    rec = round(clip(58 + 38 * math.tanh(0.75 * c / w), 1, 99))
+ if sl and sl.get('est') and hrv is None:
+  rec = None  # backup night without HRV: no Recovery rather than a guess
  rb = bR or rhr or 60
  hrr = hrmax - rb
  samp = hr_by_day.get(d, [])
@@ -480,7 +513,7 @@ for i, d in enumerate(days):
   if x.get('vo2e'):
    vo2run.append((d, x['vo2e']))
  if sl:
-  out_days[d]['sl'] = dict(start=sl['start'].strftime('%H:%M'), end=sl['end'].strftime('%H:%M'), asleep=round(sl['asleep']), inbed=round(sl['inbed']), light=round(sl['light']), deep=round(sl['deep']), rem=round(sl['rem']), awake=round(sl['awake']), hyp=sl['hyp'], src=sleep_src.get(d, '').replace('other:', ''), **({'deepRaw': round(sl['deepRaw'])} if 'deepRaw' in sl else {}))
+  out_days[d]['sl'] = dict(start=sl['start'].strftime('%H:%M'), end=sl['end'].strftime('%H:%M'), asleep=round(sl['asleep']), inbed=round(sl['inbed']), light=round(sl['light']), deep=round(sl['deep']), rem=round(sl['rem']), awake=round(sl['awake']), hyp=sl['hyp'], src=sleep_src.get(d, '').replace('other:', ''), **({'deepRaw': round(sl['deepRaw'])} if 'deepRaw' in sl else {}), **({'est': True, 'via': 'apple'} if sl.get('est') else {}))
  if out_days[d].get('sl') and out_days[d]['sl'].get('src') == 'gband' and g.get('start'):
   # how far to trust tonight's numbers: scientific sleep = per-minute stages incl. REM and tighter HRV
   out_days[d]['sl']['sci'] = bool(g.get('sci'))

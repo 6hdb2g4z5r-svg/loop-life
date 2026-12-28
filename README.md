@@ -15,6 +15,10 @@ entered once on the device (kept in the browser's local storage).
   respiratory rate, calories and distance also come from the band (`gband_series`). Daily steps also come from the G Band
   (its own count, updated whenever the G Band app syncs), Watch steps otherwise. If the session expires the run logs it and
   falls back to the Watch: capture a new token from the G Band app and store it as `gband_auth`.
+  Nights the cloud does not have fall back to the G Band sleep copied through Apple Health, shown as an estimate and
+  without Recovery when there is no HRV. `gband_status.py` re-reads up to 10 days back when a night is missing (every 6 h
+  at most) and warns once a day when nights stop arriving; its state is the receiver blob `gband_backfill` (dates only).
+  Tests, on synthetic data: `python3 pipeline/tests/test_gband_sync.py`.
 
 AI coach: Claude by default; DeepSeek can be selected in the app settings (own API key, same request format).
 
