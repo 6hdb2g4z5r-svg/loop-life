@@ -363,6 +363,8 @@ if __name__ == '__main__':
     data = fetch(headers, days)
     # which days the G Band cloud has, and the phone offset it labels them with (minutes): tells "night not uploaded yet" from a pipeline drop
     print('G Band days', ' '.join(f"{d.get('date')}({d.get('timezone')})" for d in data))
+    if os.environ.get('GBAND_DAYS'):  # the dates received, for gband_status.py
+        json.dump([d.get('date') for d in data if d.get('date')], open(os.environ['GBAND_DAYS'], 'w'))
     if os.environ.get('GBAND_RAW'):  # keep the raw read for offline checks
         json.dump(data, open(os.environ['GBAND_RAW'], 'w'))
     res = nightly(data)

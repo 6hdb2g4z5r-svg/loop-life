@@ -12,6 +12,7 @@ import json, math, os, subprocess, sys, datetime as dt
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import notify as N  # receiver helpers + push sender
+import gband_status as G
 
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
 DRY = '--dry' in sys.argv
@@ -327,6 +328,13 @@ if T in days and 7 <= H < 23:
         sl = mean([days[k]['sl']['asleep'] for k in ks if days[k].get('sl')])
         add('week', 'Bilan de la semaine', f'{ns} séance{"s" if ns > 1 else ""} · {fmt(st)} pas/jour' + (f' · récup. moy. {round(rr)} %' if rr is not None else '') + (f' · sommeil {hm(sl)}' if sl else '') + '.', prio=5)
 
+# 9. The G Band cloud stopped receiving nights. Outside the block above on purpose: during such an outage today is often
+#    missing from the dashboard, which silences every other rule.
+if 9 <= H < 22:
+    _late = G.alert(G.load(N, local_only=DRY), UTCNOW if not opt('--now') else now)
+    if _late:
+        add('gband_late', _late[0], _late[1], event=True, prio=0)
+
 # ---------------------------------------------------------------- dedupe, pacing, send
 state = PSTATE
 if state.get('date') != T:
@@ -374,7 +382,9 @@ if TZ_OK and not DRY:
         state['tz'] = {'o': TZ_OFF, 't': UTCNOW.isoformat(timespec='seconds')}
         changed = True
 if changed and not DRY:
-    N.rx_put('push_state', state)
+    for _ in range(3):  # a lost write would send the same notifications again at the next refresh
+        if N.rx_put('push_state', state):
+            break
 if DRY:
     json.dump(state, open(DRYSTATE, 'w'))
 if not out:
