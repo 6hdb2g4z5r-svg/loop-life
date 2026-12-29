@@ -19,7 +19,10 @@
         d = document.createElement('div'); d.id = 'll-crash';
         d.style.cssText = 'position:fixed;left:16px;right:16px;top:40%;z-index:70;background:#1b232d;color:#eef2f6;border:1px solid #2c3642;border-radius:16px;padding:18px;font:15px/1.45 -apple-system,sans-serif;text-align:center';
         d.innerHTML = 'Le tableau de bord a rencontré une erreur.<br><small style="color:#8e9aa8">' + String(msg).replace(/</g, '&lt;').slice(0, 160) + '</small><br><button style="margin-top:12px;background:#7fe0c8;color:#0c1117;border:0;border-radius:12px;padding:10px 18px;font-weight:600">Recharger</button>';
-        d.querySelector('button').onclick = function () { location.reload(); };
+        d.querySelector('button').onclick = function () {   // drop the cached copy that crashed, so the reload fetches a fresh one
+          var go = function () { location.reload(); };
+          if (window.caches && navigator.onLine) caches.delete('ll-data-v1').then(go, go); else go();
+        };
         document.body.appendChild(d);
       }, 2500);
     } catch (e) {}

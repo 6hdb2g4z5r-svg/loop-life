@@ -94,7 +94,10 @@ button{flex:1;padding:14px;border:0;border-radius:12px;font:600 16px/1 inherit;f
     return fetch('shim.js', { cache: 'no-cache' }).then(function (r) { return r.text(); }).then(function (shim) {
       var gear = '<button id="ll-gear" aria-label="Réglages" onclick="localStorage.setItem(\'ll_setup\',\'1\');location.reload()"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>';
       var head = '<script>' + shim.replace(/<\/script/gi, '<\\/script') + '<\/script>';
-      var html = pack.t.replace('/*DATA*/', function () { return pack.d; });
+      // The data goes in as a JSON string, not as a JavaScript literal: compiling a literal this big overflows the
+      // iPhone's script stack ("Script error." and an empty page).
+      var data = 'JSON.parse(' + JSON.stringify(pack.d).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') + ')';
+      var html = pack.t.replace('/*DATA*/', function () { return data; });
       var i = html.search(/<script[\s>]/i);
       html = i < 0 ? head + html : html.slice(0, i) + head + html.slice(i);
       // keep the PWA metas so iOS treats the rendered page as the standalone app
