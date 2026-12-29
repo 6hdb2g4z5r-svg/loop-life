@@ -319,12 +319,24 @@ def clip(x, a, b):
 
 def gseries(t, scale=1):
  return sorted(((sd[:16], round(float(v) * scale, 2)) for s, sd, ed, v in by[t] if isG(s)))
-g_spo2 = gseries('OxygenSaturation', 100)
+def _thin(ser):
+ # every reading of the last 14 days, then the first of each 5 minutes: the page passes the whole series to Math.min()
+ # at once, which overflows the iPhone's stack beyond roughly 70,000 readings. Display only, no score uses it.
+ out, last = [], None
+ for x in ser:
+  k = (x[0][:14], int(x[0][14:16]) // 5)
+  if x[0][:10] >= days[-14] or k != last:
+   out.append(x)
+  last = k
+ return [x for x in out if x[0][:10] >= days[0]]
+g_spo2 = _thin(gseries('OxygenSaturation', 100))
 g_sys = gseries('BloodPressureSystolic')
 g_dia = gseries('BloodPressureDiastolic')
 g_temp = gseries('BodyTemperature')
 g_glu = gseries('BloodGlucose')
-g_hr = gseries('HeartRate')
+# last 7 days only: the page just counts these readings (its charts use hr5), and the full per-minute history made the
+# dashboard too big for an iPhone to open (112,000 readings on 29 Dec 2026)
+g_hr = [x for x in gseries('HeartRate') if x[0][:10] >= days[-7]]
 age = CHRONO
 hrmax = max(208 - 0.7 * age, max((w.get('HeartRate_maximum', 0) for w in workouts), default=0))
 

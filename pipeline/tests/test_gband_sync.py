@@ -68,6 +68,20 @@ class Backup(unittest.TestCase):
         self.assertEqual(d['2026-12-25']['sl']['src'], 'watch')
 
 
+class Size(unittest.TestCase):
+    def test_series_stay_small_enough_for_the_phone(self):
+        t = [(dt.datetime(2026, 9, 1) + dt.timedelta(minutes=i)).strftime('%Y-%m-%d %H:%M:00') for i in range(118 * 1440)]
+        rows = [r for x in t for r in (['HeartRate', 'G Band', x, x, '60'], ['OxygenSaturation', 'G Band', x, x, '0.97'])]
+        with tempfile.TemporaryDirectory() as w:
+            json.dump({'rows': rows, 'workouts': []}, open(f'{w}/raw.json', 'w'))
+            subprocess.run([sys.executable, '-I', '-W', 'ignore', f'{ROOT}/scripts/compute.py', f'{w}/raw.json', f'{w}/dash.json'], check=True, capture_output=True)
+            g = json.load(open(f'{w}/dash.json'))['gband']
+        self.assertEqual(len(g['hr']), 7 * 1440)
+        last = [x for x in g['spo2'] if x[0] >= '2026-12-14']
+        self.assertEqual(len(last), 14 * 1440)          # full detail for 14 days
+        self.assertLess(len(g['spo2']), 14 * 1440 + 105 * 288)   # worst case, worn day and night: about 50,000
+
+
 class Window(unittest.TestCase):
     full = {(NOW.date() - dt.timedelta(days=i)).isoformat(): night((NOW.date() - dt.timedelta(days=i)).isoformat()) for i in range(12)}
 
